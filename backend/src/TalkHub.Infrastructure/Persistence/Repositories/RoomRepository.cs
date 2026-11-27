@@ -96,6 +96,22 @@ public sealed class RoomRepository : IRoomRepository
         return candidates.FirstOrDefault();
     }
 
+    public Task<Room?> GetActiveRoomForGuestAsync(
+        Guid guestUserId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Rooms
+            .AsNoTracking()
+            .Where(r =>
+                r.Status != RoomStatus.Closed &&
+                r.Status != RoomStatus.Expired &&
+                r.ExpiresAt > now &&
+                r.Participants.Any(p => p.GuestUserId == guestUserId && p.LeftAt == null))
+            .OrderByDescending(r => r.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public Task<bool> RoomCodeExistsAsync(string roomCode, CancellationToken cancellationToken = default) =>
         _dbContext.Rooms.AnyAsync(r => r.RoomCode == roomCode, cancellationToken);
 

@@ -61,6 +61,7 @@ public sealed class RoomService : IRoomService
             ?? throw new DomainException("GUEST_NOT_FOUND", "Guest session not found.");
 
         var now = DateTimeOffset.UtcNow;
+        await EnsureNotInAnotherActiveRoomAsync(guestUser.Id, allowedRoomId: null, now, cancellationToken);
         guestUser.Touch(now);
 
         var roomCode = await GenerateUniqueRoomCodeAsync(cancellationToken);
@@ -136,6 +137,7 @@ public sealed class RoomService : IRoomService
         guestUser.Touch(now);
 
         room.EnsureCanJoin(now, guestUser.Id);
+        await EnsureNotInAnotherActiveRoomAsync(guestUser.Id, allowedRoomId: room.Id, now, cancellationToken);
 
         if (room.IsPasswordProtected())
         {
@@ -344,6 +346,21 @@ public sealed class RoomService : IRoomService
 
         return await _roomRepository.GetByCodeAsync(roomCode.Trim().ToUpperInvariant(), includeParticipants, cancellationToken)
             ?? throw new DomainException("ROOM_NOT_FOUND", "Room not found.");
+    }
+
+    private async Task EnsureNotInAnotherActiveRoomAsync(
+        Guid guestUserId,
+        Guid? allowedRoomId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var activeRoom = await _roomRepository.GetActiveRoomForGuestAsync(guestUserId, now, cancellationToken);
+        if (activeRoom is not null && activeRoom.Id != allowedRoomId)
+        {
+            throw new DomainException(
+                "ALREADY_IN_ANOTHER_ROOM",
+                $"You are already in room '{activeRoom.RoomCode}' ({activeRoom.Name}). Please leave your current room before joining another one.");
+        }
     }
 
     private async Task<string> GenerateUniqueRoomCodeAsync(CancellationToken cancellationToken)

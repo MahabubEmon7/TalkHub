@@ -39,7 +39,7 @@ public sealed class ExceptionHandlingMiddleware
     {
         "ROOM_NOT_FOUND" or "GUEST_NOT_FOUND" or "NO_AVAILABLE_ROOMS" => HttpStatusCode.NotFound,
         "UNAUTHORIZED_ROOM_CLOSE" or "INVALID_ROOM_PASSWORD" => HttpStatusCode.Forbidden,
-        "ROOM_FULL" or "ROOM_CLOSED" or "ROOM_EXPIRED" => HttpStatusCode.Conflict,
+        "ROOM_FULL" or "ROOM_CLOSED" or "ROOM_EXPIRED" or "ALREADY_IN_ANOTHER_ROOM" => HttpStatusCode.Conflict,
         "INVALID_GUEST_SESSION" or "GUEST_SESSION_EXPIRED" => HttpStatusCode.Unauthorized,
         _ => HttpStatusCode.BadRequest
     };
