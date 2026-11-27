@@ -46,7 +46,10 @@
             <span class="badge" [class.badge-active]="room.status === 'Active'" [class.badge-full]="room.status === 'Full'">
               {{ room.status }}
             </span>
-            <span class="participants-count">👥 {{ room.activeParticipants }} / {{ room.maxParticipants }}</span>
+            <span class="participants-count" [class.has-others]="room.activeParticipants > 1">
+              👥 {{ room.activeParticipants }} / {{ room.maxParticipants }}
+              · {{ room.activeParticipants > 1 ? 'In call' : 'Waiting' }}
+            </span>
           </div>
 
           <h3>

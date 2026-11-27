@@ -52,10 +52,29 @@
         <div class="alert-error" role="alert">{{ error() }}</div>
       }
 
+      @if (notice()) {
+        <div class="card mic-warning" role="status">{{ notice() }}</div>
+      }
+
       @if (!joined()) {
         <section class="card prejoin-card">
           <h2>Ready to join voice chat?</h2>
           <p class="subtitle">Enter your nickname and allow microphone access to start talking.</p>
+
+          <div class="prejoin-participants">
+            <span class="prejoin-label">Currently in room ({{ participants().length }}):</span>
+            @if (participants().length === 0) {
+              <span class="prejoin-empty">No one in the room yet</span>
+            } @else {
+              <div class="prejoin-chips">
+                @for (p of participants(); track p.guestId) {
+                  <span class="tag" [class.tag-host]="p.isHost">
+                    {{ p.nickname }}@if (p.isHost) { (Host) }
+                  </span>
+                }
+              </div>
+            }
+          </div>
 
           <form (ngSubmit)="joinNow()" class="prejoin-form">
             <div>
@@ -130,9 +149,22 @@
                       </div>
                     </div>
                   </div>
-                  <span class="mic-icon" [class.muted]="p.isMuted" [title]="p.isMuted ? 'Muted' : 'Mic active'">
-                    {{ p.isMuted ? '🔇' : audio.isSpeaking(p.guestId) ? '🔊' : '🎙️' }}
-                  </span>
+                  <div class="participant-actions">
+                    @if (isHost() && p.guestId !== guestSession.guestId()) {
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        [class.btn-secondary]="!p.isMuted"
+                        [class.btn-primary]="p.isMuted"
+                        (click)="toggleParticipantMute(p)"
+                        [title]="p.isMuted ? 'Unmute ' + p.nickname : 'Mute ' + p.nickname">
+                        {{ p.isMuted ? '🎙️ Unmute' : '🔇 Mute' }}
+                      </button>
+                    }
+                    <span class="mic-icon" [class.muted]="p.isMuted" [title]="p.isMuted ? 'Muted' : 'Mic active'">
+                      {{ p.isMuted ? '🔇' : audio.isSpeaking(p.guestId) ? '🔊' : '🎙️' }}
+                    </span>
+                  </div>
                 </li>
               }
             </ul>

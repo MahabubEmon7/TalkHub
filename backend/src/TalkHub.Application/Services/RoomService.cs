@@ -22,6 +22,7 @@ public interface IRoomService
     Task<IReadOnlyList<ParticipantResponse>> GetParticipantsAsync(string roomCode, CancellationToken cancellationToken = default);
     Task<RealtimeKitTokenResponse> IssueRealtimeKitTokenAsync(string roomCode, GuestSessionContext guest, CancellationToken cancellationToken = default);
     Task UpdateMuteStateAsync(string roomCode, GuestSessionContext guest, bool isMuted, CancellationToken cancellationToken = default);
+    Task HostSetParticipantMuteAsync(string roomCode, GuestSessionContext hostGuest, string targetGuestId, bool isMuted, CancellationToken cancellationToken = default);
 }
 
 public sealed class RoomService : IRoomService
@@ -295,11 +296,42 @@ public sealed class RoomService : IRoomService
 
         if (isMuted)
         {
-            await _broadcaster.ParticipantMutedAsync(room.RoomCode, guest.GuestId, cancellationToken);
+            await _broadcaster.ParticipantMutedAsync(room.RoomCode, guest.GuestId, byHost: false, cancellationToken);
         }
         else
         {
-            await _broadcaster.ParticipantUnmutedAsync(room.RoomCode, guest.GuestId, cancellationToken);
+            await _broadcaster.ParticipantUnmutedAsync(room.RoomCode, guest.GuestId, byHost: false, cancellationToken);
+        }
+    }
+
+    public async Task HostSetParticipantMuteAsync(
+        string roomCode,
+        GuestSessionContext hostGuest,
+        string targetGuestId,
+        bool isMuted,
+        CancellationToken cancellationToken = default)
+    {
+        var room = await GetRequiredRoomAsync(roomCode, includeParticipants: true, cancellationToken);
+        if (room.CreatedByGuestId != hostGuest.GuestUserId)
+        {
+            throw new DomainException("UNAUTHORIZED_HOST_ACTION", "Only the room host can mute or unmute other participants.");
+        }
+
+        var normalizedTargetId = targetGuestId?.Trim();
+        var targetParticipant = room.Participants.FirstOrDefault(
+            p => p.LeftAt is null && string.Equals(p.GuestUser.GuestId, normalizedTargetId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new DomainException("PARTICIPANT_NOT_FOUND", "Participant is not currently in this room.");
+
+        targetParticipant.SetMuted(isMuted);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (isMuted)
+        {
+            await _broadcaster.ParticipantMutedAsync(room.RoomCode, targetParticipant.GuestUser.GuestId, byHost: true, cancellationToken);
+        }
+        else
+        {
+            await _broadcaster.ParticipantUnmutedAsync(room.RoomCode, targetParticipant.GuestUser.GuestId, byHost: true, cancellationToken);
         }
     }
 

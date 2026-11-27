@@ -32,8 +32,11 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
   readonly joined = signal(false);
   readonly copied = signal(false);
   readonly error = signal<string | null>(null);
+  readonly notice = signal<string | null>(null);
   readonly nowMs = signal(Date.now());
   private clockTimer: ReturnType<typeof setInterval> | null = null;
+  private prejoinPollTimer: ReturnType<typeof setInterval> | null = null;
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   nickname = this.guestSession.nickname();
   password = '';
@@ -60,6 +63,11 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.registerSignalREvents();
     this.clockTimer = setInterval(() => this.nowMs.set(Date.now()), 1000);
+    this.prejoinPollTimer = setInterval(() => {
+      if (!this.joined() && this.room() && this.room()!.status !== 'Closed' && this.room()!.status !== 'Expired') {
+        void this.refreshRoomSnapshot();
+      }
+    }, 4000);
     void this.loadRoomAndAutoConnect();
   }
 
@@ -67,6 +75,14 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
     if (this.clockTimer) {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
+    }
+    if (this.prejoinPollTimer) {
+      clearInterval(this.prejoinPollTimer);
+      this.prejoinPollTimer = null;
+    }
+    if (this.noticeTimer) {
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = null;
     }
     this.destroy$.next();
     this.destroy$.complete();
@@ -157,6 +173,25 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
     );
   }
 
+  async toggleParticipantMute(participant: ParticipantResponse): Promise<void> {
+    if (!this.isHost() || participant.guestId === this.guestSession.guestId()) {
+      return;
+    }
+
+    const nextMuted = !participant.isMuted;
+    try {
+      await this.signalR.setParticipantMuteState(this.roomCode(), participant.guestId, nextMuted);
+      if (nextMuted) {
+        await this.audio.muteRemoteParticipant(participant.guestId);
+      }
+      this.participants.update((list) =>
+        list.map((p) => (p.guestId === participant.guestId ? { ...p, isMuted: nextMuted } : p))
+      );
+    } catch (err: any) {
+      this.error.set(err?.message ?? 'Could not update participant mute state.');
+    }
+  }
+
   async leaveRoom(): Promise<void> {
     try {
       await this.signalR.leaveRoomGroup(this.roomCode());
@@ -194,7 +229,32 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
     await this.audio.joinVoiceSession(tokenRes.authToken, hasMic);
   }
 
+  private async refreshRoomSnapshot(): Promise<void> {
+    try {
+      const detail = await firstValueFrom(this.roomApi.getRoom(this.roomCode()));
+      this.room.set(detail);
+      this.participants.set(detail.participants);
+    } catch {
+      // Ignore background refresh errors
+    }
+  }
+
+  private showNotice(message: string): void {
+    this.notice.set(message);
+    if (this.noticeTimer) {
+      clearTimeout(this.noticeTimer);
+    }
+    this.noticeTimer = setTimeout(() => {
+      this.notice.set(null);
+      this.noticeTimer = null;
+    }, 4500);
+  }
+
   private registerSignalREvents(): void {
+    this.signalR.reconnected$.pipe(takeUntil(this.destroy$)).subscribe(() => {
+      void this.refreshRoomSnapshot();
+    });
+
     this.signalR.participantJoined$.pipe(takeUntil(this.destroy$)).subscribe((participant) => {
       this.participants.update((list) => {
         if (list.some((p) => p.guestId === participant.guestId)) return list;
@@ -206,16 +266,26 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
       this.participants.update((list) => list.filter((p) => p.guestId !== guestId));
     });
 
-    this.signalR.participantMuted$.pipe(takeUntil(this.destroy$)).subscribe(({ guestId }) => {
+    this.signalR.participantMuted$.pipe(takeUntil(this.destroy$)).subscribe(({ guestId, byHost }) => {
       this.participants.update((list) =>
         list.map((p) => (p.guestId === guestId ? { ...p, isMuted: true } : p))
       );
+      if (guestId === this.guestSession.guestId()) {
+        void this.audio.setMuted(true);
+        if (byHost) {
+          this.showNotice('You were muted by the room host.');
+        }
+      }
     });
 
-    this.signalR.participantUnmuted$.pipe(takeUntil(this.destroy$)).subscribe(({ guestId }) => {
+    this.signalR.participantUnmuted$.pipe(takeUntil(this.destroy$)).subscribe(({ guestId, byHost }) => {
       this.participants.update((list) =>
         list.map((p) => (p.guestId === guestId ? { ...p, isMuted: false } : p))
       );
+      if (guestId === this.guestSession.guestId() && byHost) {
+        void this.audio.setMuted(false);
+        this.showNotice('The host unmuted your microphone.');
+      }
     });
 
     this.signalR.roomUpdated$.pipe(takeUntil(this.destroy$)).subscribe((summary) => {

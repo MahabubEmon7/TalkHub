@@ -55,4 +55,12 @@ public sealed class RoomHub : Hub
 
         await _roomService.UpdateMuteStateAsync(roomCode, guest, isMuted, Context.ConnectionAborted);
     }
+
+    public async Task MuteParticipant(string roomCode, string targetGuestId, bool isMuted)
+    {
+        var guest = Context.GetHttpContext()?.GetRequiredGuestSession()
+            ?? throw new HubException("Guest session not found.");
+
+        await _roomService.HostSetParticipantMuteAsync(roomCode, guest, targetGuestId, isMuted, Context.ConnectionAborted);
+    }
 }

@@ -26,6 +26,51 @@ export class RealtimeKitAudioService {
   private audioContext: AudioContext | null = null;
   private monitorTimer: ReturnType<typeof setInterval> | null = null;
   private monitorTickCount = 0;
+  private userWantsMuted = false;
+  private needsAudioRecovery = false;
+  private recoveryInFlight: Promise<void> | null = null;
+  private recoveryRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private trackedSelfAudioTrack: MediaStreamTrack | null = null;
+  private interruptionListenersAttached = false;
+
+  private readonly handleForegroundEvent = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
+    void this.recoverAudioAfterInterruption();
+  };
+
+  private readonly handleDeviceChange = (): void => {
+    void this.refreshDevices();
+    if (this.meeting && !this.userWantsMuted) {
+      this.needsAudioRecovery = true;
+      void this.recoverAudioAfterInterruption();
+    }
+  };
+
+  private readonly handleLocalTrackEnded = (): void => {
+    if (!this.userWantsMuted) {
+      this.needsAudioRecovery = true;
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void this.recoverAudioAfterInterruption();
+      }
+    }
+  };
+
+  private readonly handleLocalTrackMute = (): void => {
+    if (!this.userWantsMuted) {
+      this.needsAudioRecovery = true;
+    }
+  };
+
+  private readonly handleLocalTrackUnmute = (): void => {
+    if (!this.userWantsMuted && this.meeting?.self.audioTrack) {
+      const myGuestId = this.meeting.self.customParticipantId;
+      if (myGuestId) {
+        this.attachAnalyser(myGuestId, this.meeting.self.audioTrack);
+      }
+    }
+  };
 
   readonly status = signal<VoiceConnectionStatus>('idle');
   readonly isMuted = signal<boolean>(false);
@@ -65,6 +110,8 @@ export class RealtimeKitAudioService {
     this.status.set('connecting');
     this.errorMessage.set(null);
     this.audioPlaybackBlocked.set(false);
+    this.userWantsMuted = !enableMic;
+    this.needsAudioRecovery = false;
 
     try {
       this.meeting = await RealtimeKitClient.init({
@@ -77,6 +124,13 @@ export class RealtimeKitAudioService {
 
       this.meeting.self.on('audioUpdate', ({ audioEnabled, audioTrack }: { audioEnabled: boolean; audioTrack?: MediaStreamTrack }) => {
         this.isMuted.set(!audioEnabled);
+        if (audioEnabled && audioTrack) {
+          this.bindLocalTrackLifecycle(audioTrack);
+        } else if (!this.userWantsMuted) {
+          // OS/call interruption disabled or ended the mic track while user wanted to stay unmuted
+          this.needsAudioRecovery = true;
+        }
+
         const myGuestId = this.meeting?.self.customParticipantId;
         if (myGuestId) {
           if (audioEnabled && audioTrack) {
@@ -135,8 +189,11 @@ export class RealtimeKitAudioService {
       await this.meeting.join();
 
       const myGuestId = this.meeting.self.customParticipantId;
-      if (myGuestId && this.meeting.self.audioEnabled && this.meeting.self.audioTrack) {
-        this.attachAnalyser(myGuestId, this.meeting.self.audioTrack);
+      if (this.meeting.self.audioEnabled && this.meeting.self.audioTrack) {
+        this.bindLocalTrackLifecycle(this.meeting.self.audioTrack);
+        if (myGuestId) {
+          this.attachAnalyser(myGuestId, this.meeting.self.audioTrack);
+        }
       }
 
       for (const participant of this.meeting.participants.joined.values()) {
@@ -147,8 +204,10 @@ export class RealtimeKitAudioService {
         }
       }
 
+      this.attachInterruptionListeners();
       this.startSpeakingMonitor();
       this.isMuted.set(!this.meeting.self.audioEnabled);
+      this.userWantsMuted = !this.meeting.self.audioEnabled;
       this.status.set('connected');
       await this.refreshDevices();
     } catch (err) {
@@ -159,21 +218,43 @@ export class RealtimeKitAudioService {
   }
 
   async toggleMute(): Promise<boolean> {
+    const nextMuted = !this.isMuted();
+    await this.setMuted(nextMuted);
+    return this.isMuted();
+  }
+
+  async setMuted(muted: boolean): Promise<void> {
+    this.userWantsMuted = muted;
+    this.needsAudioRecovery = false;
+
     if (!this.meeting) {
-      const next = !this.isMuted();
-      this.isMuted.set(next);
-      return next;
+      this.isMuted.set(muted);
+      return;
     }
 
-    if (this.meeting.self.audioEnabled) {
-      await this.meeting.self.disableAudio();
+    if (muted) {
+      if (this.meeting.self.audioEnabled) {
+        await this.meeting.self.disableAudio();
+      }
       this.isMuted.set(true);
     } else {
-      await this.meeting.self.enableAudio();
+      await this.enableFreshLocalAudio();
       this.isMuted.set(false);
     }
+  }
 
-    return this.isMuted();
+  async muteRemoteParticipant(guestId: string): Promise<void> {
+    if (!this.meeting) return;
+    for (const participant of this.meeting.participants.joined.values()) {
+      const pGuestId = participant.customParticipantId || participant.id;
+      if (pGuestId === guestId && typeof participant.disableAudio === 'function') {
+        try {
+          await participant.disableAudio();
+        } catch {
+          // Preset may restrict direct remote mute; SignalR fallback handles client mute
+        }
+      }
+    }
   }
 
   async selectAudioInput(deviceId: string): Promise<void> {
@@ -226,6 +307,14 @@ export class RealtimeKitAudioService {
   }
 
   async leaveSession(): Promise<void> {
+    this.detachInterruptionListeners();
+    if (this.recoveryRetryTimer) {
+      clearTimeout(this.recoveryRetryTimer);
+      this.recoveryRetryTimer = null;
+    }
+    this.unbindLocalTrackLifecycle();
+    this.needsAudioRecovery = false;
+    this.userWantsMuted = false;
     this.stopSpeakingMonitor();
     this.clearRemoteAudio();
     this.remoteGuestByParticipantId.clear();
@@ -246,7 +335,7 @@ export class RealtimeKitAudioService {
   }
 
   async resumeRemoteAudio(): Promise<void> {
-    if (this.audioContext?.state === 'suspended') {
+    if (this.audioContext && (this.audioContext.state === 'suspended' || (this.audioContext.state as string) === 'interrupted')) {
       try {
         await this.audioContext.resume();
       } catch {
@@ -257,12 +346,147 @@ export class RealtimeKitAudioService {
     let anyBlocked = false;
     for (const audioEl of this.remoteAudioElements.values()) {
       try {
-        await audioEl.play();
+        if (audioEl.paused) {
+          await audioEl.play();
+        }
       } catch {
         anyBlocked = true;
       }
     }
     this.audioPlaybackBlocked.set(anyBlocked);
+  }
+
+  async recoverAudioAfterInterruption(): Promise<void> {
+    if (!this.meeting || this.status() === 'disconnected' || this.status() === 'idle') {
+      return;
+    }
+    if (this.recoveryInFlight) {
+      return this.recoveryInFlight;
+    }
+
+    this.recoveryInFlight = (async () => {
+      try {
+        await this.resumeRemoteAudio();
+
+        if (this.userWantsMuted) {
+          return;
+        }
+
+        const currentTrack = this.meeting?.self.audioTrack;
+        const trackBroken =
+          !this.meeting?.self.audioEnabled ||
+          !currentTrack ||
+          currentTrack.readyState === 'ended' ||
+          currentTrack.muted;
+
+        if (this.needsAudioRecovery || trackBroken) {
+          await this.enableFreshLocalAudio();
+          this.needsAudioRecovery = false;
+          this.isMuted.set(false);
+        }
+      } catch {
+        // OS may still be releasing the audio hardware right after a call ends; retry once shortly
+        if (!this.recoveryRetryTimer && !this.userWantsMuted && this.meeting) {
+          this.recoveryRetryTimer = setTimeout(() => {
+            this.recoveryRetryTimer = null;
+            void this.recoverAudioAfterInterruption();
+          }, 1200);
+        }
+      } finally {
+        this.recoveryInFlight = null;
+      }
+    })();
+
+    return this.recoveryInFlight;
+  }
+
+  private async enableFreshLocalAudio(): Promise<void> {
+    if (!this.meeting) return;
+
+    const existingTrack = this.meeting.self.audioTrack;
+    const needsReset =
+      !this.meeting.self.audioEnabled ||
+      !existingTrack ||
+      existingTrack.readyState === 'ended' ||
+      existingTrack.muted;
+
+    if (needsReset && this.meeting.self.audioEnabled) {
+      try {
+        await this.meeting.self.disableAudio();
+      } catch {
+        // Ignore disable errors on already-ended tracks
+      }
+    }
+
+    try {
+      await this.meeting.self.enableAudio();
+    } catch {
+      // Fallback: acquire a fresh MediaStreamTrack directly if SDK enableAudio fails
+      const deviceId = this.selectedAudioInputId();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true
+      });
+      const freshTrack = stream.getAudioTracks()[0];
+      if (freshTrack) {
+        await this.meeting.self.enableAudio(freshTrack);
+      }
+    }
+
+    const updatedTrack = this.meeting.self.audioTrack;
+    if (!updatedTrack || updatedTrack.readyState === 'ended') {
+      const deviceId = this.selectedAudioInputId();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true
+      });
+      const freshTrack = stream.getAudioTracks()[0];
+      if (freshTrack) {
+        await this.meeting.self.enableAudio(freshTrack);
+      }
+    }
+
+    const activeTrack = this.meeting.self.audioTrack;
+    if (activeTrack) {
+      this.bindLocalTrackLifecycle(activeTrack);
+      const myGuestId = this.meeting.self.customParticipantId;
+      if (myGuestId) {
+        this.attachAnalyser(myGuestId, activeTrack);
+      }
+    }
+  }
+
+  private bindLocalTrackLifecycle(track: MediaStreamTrack): void {
+    if (this.trackedSelfAudioTrack === track) return;
+    this.unbindLocalTrackLifecycle();
+    this.trackedSelfAudioTrack = track;
+    track.addEventListener('ended', this.handleLocalTrackEnded);
+    track.addEventListener('mute', this.handleLocalTrackMute);
+    track.addEventListener('unmute', this.handleLocalTrackUnmute);
+  }
+
+  private unbindLocalTrackLifecycle(): void {
+    if (!this.trackedSelfAudioTrack) return;
+    this.trackedSelfAudioTrack.removeEventListener('ended', this.handleLocalTrackEnded);
+    this.trackedSelfAudioTrack.removeEventListener('mute', this.handleLocalTrackMute);
+    this.trackedSelfAudioTrack.removeEventListener('unmute', this.handleLocalTrackUnmute);
+    this.trackedSelfAudioTrack = null;
+  }
+
+  private attachInterruptionListeners(): void {
+    if (this.interruptionListenersAttached || typeof window === 'undefined') return;
+    this.interruptionListenersAttached = true;
+    document.addEventListener('visibilitychange', this.handleForegroundEvent);
+    window.addEventListener('focus', this.handleForegroundEvent);
+    window.addEventListener('pageshow', this.handleForegroundEvent);
+    navigator.mediaDevices?.addEventListener?.('devicechange', this.handleDeviceChange);
+  }
+
+  private detachInterruptionListeners(): void {
+    if (!this.interruptionListenersAttached || typeof window === 'undefined') return;
+    this.interruptionListenersAttached = false;
+    document.removeEventListener('visibilitychange', this.handleForegroundEvent);
+    window.removeEventListener('focus', this.handleForegroundEvent);
+    window.removeEventListener('pageshow', this.handleForegroundEvent);
+    navigator.mediaDevices?.removeEventListener?.('devicechange', this.handleDeviceChange);
   }
 
   private async attachRemoteAudio(participantId: string, track: MediaStreamTrack, guestId: string): Promise<void> {

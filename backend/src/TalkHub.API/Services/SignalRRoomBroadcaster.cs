@@ -34,11 +34,11 @@ public sealed class SignalRRoomBroadcaster : IRoomBroadcaster
         _hubContext.Clients.Group(RoomHub.GetRoomGroup(roomCode))
             .SendAsync("ParticipantLeft", new { guestId }, cancellationToken);
 
-    public Task ParticipantMutedAsync(string roomCode, string guestId, CancellationToken cancellationToken = default) =>
+    public Task ParticipantMutedAsync(string roomCode, string guestId, bool byHost = false, CancellationToken cancellationToken = default) =>
         _hubContext.Clients.Group(RoomHub.GetRoomGroup(roomCode))
-            .SendAsync("ParticipantMuted", new { guestId }, cancellationToken);
+            .SendAsync("ParticipantMuted", new { guestId, byHost }, cancellationToken);
 
-    public Task ParticipantUnmutedAsync(string roomCode, string guestId, CancellationToken cancellationToken = default) =>
+    public Task ParticipantUnmutedAsync(string roomCode, string guestId, bool byHost = false, CancellationToken cancellationToken = default) =>
         _hubContext.Clients.Group(RoomHub.GetRoomGroup(roomCode))
-            .SendAsync("ParticipantUnmuted", new { guestId }, cancellationToken);
+            .SendAsync("ParticipantUnmuted", new { guestId, byHost }, cancellationToken);
 }

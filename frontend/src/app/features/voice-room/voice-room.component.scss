@@ -82,6 +82,40 @@
   }
 }
 
+.prejoin-participants {
+  margin-bottom: 1rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.prejoin-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.prejoin-empty {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.prejoin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.participant-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
 .prejoin-form {
   display: flex;
   flex-direction: column;
