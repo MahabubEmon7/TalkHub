@@ -78,7 +78,7 @@ services:
     ports:
       - "${WEB_PORT:-8080}:80"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/nginx-health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/nginx-health"]
       interval: 15s
       timeout: 5s
       retries: 3
