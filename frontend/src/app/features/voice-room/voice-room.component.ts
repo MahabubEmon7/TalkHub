@@ -190,12 +190,8 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
     this.joined.set(true);
 
     const hasMic = await this.audio.requestMicrophonePermission();
-    if (!hasMic) {
-      return;
-    }
-
     const tokenRes = await firstValueFrom(this.roomApi.issueToken(code));
-    await this.audio.joinVoiceSession(tokenRes.authToken);
+    await this.audio.joinVoiceSession(tokenRes.authToken, hasMic);
   }
 
   private registerSignalREvents(): void {

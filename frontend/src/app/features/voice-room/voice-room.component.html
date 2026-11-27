@@ -78,8 +78,15 @@
       } @else {
         @if (audio.micPermissionDenied()) {
           <div class="card mic-warning">
-            <p><strong>Microphone Access Denied:</strong> You are connected to room updates, but your microphone is blocked by the browser.</p>
+            <p><strong>Microphone Access Denied:</strong> You can listen to others, but your microphone is blocked by the browser (HTTPS is required outside localhost).</p>
             <button type="button" class="btn btn-primary btn-sm" (click)="retryMicPermission()">Retry Microphone</button>
+          </div>
+        }
+
+        @if (audio.audioPlaybackBlocked()) {
+          <div class="card mic-warning">
+            <p><strong>Speaker Blocked by Browser:</strong> Tap the button to enable incoming voice playback.</p>
+            <button type="button" class="btn btn-primary btn-sm" (click)="audio.resumeRemoteAudio()">🔊 Enable Speaker Audio</button>
           </div>
         }
 

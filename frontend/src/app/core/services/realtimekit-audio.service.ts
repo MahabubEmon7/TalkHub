@@ -30,6 +30,7 @@ export class RealtimeKitAudioService {
   readonly status = signal<VoiceConnectionStatus>('idle');
   readonly isMuted = signal<boolean>(false);
   readonly micPermissionDenied = signal<boolean>(false);
+  readonly audioPlaybackBlocked = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
   readonly audioInputs = signal<MediaDeviceOption[]>([]);
   readonly audioOutputs = signal<MediaDeviceOption[]>([]);
@@ -60,15 +61,16 @@ export class RealtimeKitAudioService {
     }
   }
 
-  async joinVoiceSession(authToken: string): Promise<void> {
+  async joinVoiceSession(authToken: string, enableMic = true): Promise<void> {
     this.status.set('connecting');
     this.errorMessage.set(null);
+    this.audioPlaybackBlocked.set(false);
 
     try {
       this.meeting = await RealtimeKitClient.init({
         authToken,
         defaults: {
-          audio: true,
+          audio: enableMic,
           video: false
         }
       });
@@ -229,6 +231,7 @@ export class RealtimeKitAudioService {
     this.remoteGuestByParticipantId.clear();
     this.speakingGuestIds.set(new Set());
     this.speakingSecondsByGuestId.set(new Map());
+    this.audioPlaybackBlocked.set(false);
 
     if (this.meeting) {
       try {
@@ -240,6 +243,26 @@ export class RealtimeKitAudioService {
     }
     this.status.set('disconnected');
     this.isMuted.set(false);
+  }
+
+  async resumeRemoteAudio(): Promise<void> {
+    if (this.audioContext?.state === 'suspended') {
+      try {
+        await this.audioContext.resume();
+      } catch {
+        // Ignore resume errors
+      }
+    }
+
+    let anyBlocked = false;
+    for (const audioEl of this.remoteAudioElements.values()) {
+      try {
+        await audioEl.play();
+      } catch {
+        anyBlocked = true;
+      }
+    }
+    this.audioPlaybackBlocked.set(anyBlocked);
   }
 
   private async attachRemoteAudio(participantId: string, track: MediaStreamTrack, guestId: string): Promise<void> {
@@ -262,8 +285,9 @@ export class RealtimeKitAudioService {
 
     try {
       await audioEl.play();
+      this.audioPlaybackBlocked.set(false);
     } catch {
-      // Ignore autoplay errors until next user interaction
+      this.audioPlaybackBlocked.set(true);
     }
   }
 
