@@ -17,6 +17,21 @@ services:
     networks:
       - talkhub-net
 
+  redis:
+    image: redis:7-alpine
+    container_name: talkhub-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - talkhub_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - talkhub-net
+
   api:
     build:
       context: ./backend
@@ -26,9 +41,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-talkhub};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      ConnectionStrings__Redis: ${REDIS_CONNECTION:-redis:6379}
       GuestSession__SigningSecret: ${GUEST_SESSION_SECRET:-TalkHub-Change-This-Guest-Signing-Secret-In-Prod-32Bytes!}
       GuestSession__ExpirationHours: ${GUEST_SESSION_EXPIRATION_HOURS:-24}
       RealtimeKit__AccountId: ${REALTIMEKIT_ACCOUNT_ID:-}
@@ -69,6 +87,7 @@ services:
 
 volumes:
   talkhub_pgdata:
+  talkhub_redisdata:
 
 networks:
   talkhub-net:
