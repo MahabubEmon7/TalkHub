@@ -32,9 +32,19 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
   readonly joined = signal(false);
   readonly copied = signal(false);
   readonly error = signal<string | null>(null);
+  readonly nowMs = signal(Date.now());
+  private clockTimer: ReturnType<typeof setInterval> | null = null;
 
   nickname = this.guestSession.nickname();
   password = '';
+
+  readonly activeSpeakersText = computed(() => {
+    const speaking = this.audio.speakingGuestIds();
+    const names = this.participants()
+      .filter((p) => !p.isMuted && speaking.has(p.guestId))
+      .map((p) => p.nickname);
+    return names.join(', ');
+  });
 
   readonly isHost = computed(() => {
     const r = this.room();
@@ -49,14 +59,35 @@ export class VoiceRoomComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.registerSignalREvents();
+    this.clockTimer = setInterval(() => this.nowMs.set(Date.now()), 1000);
     void this.loadRoomAndAutoConnect();
   }
 
   ngOnDestroy(): void {
+    if (this.clockTimer) {
+      clearInterval(this.clockTimer);
+      this.clockTimer = null;
+    }
     this.destroy$.next();
     this.destroy$.complete();
     void this.signalR.leaveRoomGroup(this.roomCode());
     void this.audio.leaveSession();
+  }
+
+  formatDuration(totalSeconds: number): string {
+    const clamped = Math.max(0, Math.floor(totalSeconds));
+    const hours = Math.floor(clamped / 3600);
+    const minutes = Math.floor((clamped % 3600) / 60);
+    const seconds = clamped % 60;
+    const mm = String(minutes).padStart(2, '0');
+    const ss = String(seconds).padStart(2, '0');
+    return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  participantCallDuration(joinedAt: string): string {
+    const joinedMs = Date.parse(joinedAt);
+    if (Number.isNaN(joinedMs)) return '00:00';
+    return this.formatDuration((this.nowMs() - joinedMs) / 1000);
   }
 
   async loadRoomAndAutoConnect(): Promise<void> {

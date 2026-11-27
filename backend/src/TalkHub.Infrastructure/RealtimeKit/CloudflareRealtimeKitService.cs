@@ -36,23 +36,16 @@ public sealed class CloudflareRealtimeKitService : IRealtimeKitService
         EnsureConfigured();
 
         var url = $"{_options.BaseUrl.TrimEnd('/')}/accounts/{_options.AccountId}/realtime/kit/{_options.AppId}/meetings";
-        using var request = new HttpRequestMessage(HttpMethod.Post, url)
-        {
-            Content = JsonContent.Create(new { title }, options: JsonOptions)
-        };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiToken);
+        var data = await PostRealtimeKitAsync<CreateMeetingData>(
+            url,
+            new { title },
+            "CreateMeeting",
+            "REALTIMEKIT_MEETING_FAILED",
+            "Failed to initialize voice meeting",
+            d => !string.IsNullOrWhiteSpace(d.Id),
+            cancellationToken);
 
-        using var response = await _httpClient.SendAsync(request, cancellationToken);
-        var payload = await response.Content.ReadFromJsonAsync<CloudflareEnvelope<CreateMeetingData>>(JsonOptions, cancellationToken);
-
-        if (!response.IsSuccessStatusCode || payload?.Success != true || string.IsNullOrWhiteSpace(payload.Result?.Id))
-        {
-            var err = payload?.Errors?.FirstOrDefault()?.Message ?? response.ReasonPhrase ?? "Unknown error";
-            _logger.LogError("Cloudflare RealtimeKit CreateMeeting failed ({Status}): {Error}", (int)response.StatusCode, err);
-            throw new DomainException("REALTIMEKIT_MEETING_FAILED", $"Failed to initialize voice meeting: {err}");
-        }
-
-        return new RealtimeKitMeetingResult(payload.Result.Id);
+        return new RealtimeKitMeetingResult(data.Id!);
     }
 
     public async Task<RealtimeKitParticipantTokenResult> AddParticipantAsync(
@@ -76,11 +69,31 @@ public sealed class CloudflareRealtimeKitService : IRealtimeKitService
             name,
             token = new
             {
-                not_before = now.ToString("O"),
                 expires_on = expiresAt.ToString("O")
             }
         };
 
+        var data = await PostRealtimeKitAsync<AddParticipantData>(
+            url,
+            body,
+            "AddParticipant",
+            "REALTIMEKIT_TOKEN_FAILED",
+            "Failed to issue voice token",
+            d => !string.IsNullOrWhiteSpace(d.Id) && !string.IsNullOrWhiteSpace(d.ResolvedToken),
+            cancellationToken);
+
+        return new RealtimeKitParticipantTokenResult(data.Id!, data.ResolvedToken!, expiresAt);
+    }
+
+    private async Task<T> PostRealtimeKitAsync<T>(
+        string url,
+        object body,
+        string operationName,
+        string errorCode,
+        string errorMessagePrefix,
+        Func<T, bool> isValidData,
+        CancellationToken cancellationToken) where T : class
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
             Content = JsonContent.Create(body, options: JsonOptions)
@@ -88,19 +101,35 @@ public sealed class CloudflareRealtimeKitService : IRealtimeKitService
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiToken);
 
         using var response = await _httpClient.SendAsync(request, cancellationToken);
-        var payload = await response.Content.ReadFromJsonAsync<CloudflareEnvelope<AddParticipantData>>(JsonOptions, cancellationToken);
+        var rawBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
-        var authToken = payload?.Result?.AuthToken;
-        var participantId = payload?.Result?.Id;
-
-        if (!response.IsSuccessStatusCode || payload?.Success != true || string.IsNullOrWhiteSpace(authToken) || string.IsNullOrWhiteSpace(participantId))
+        CloudflareEnvelope<T>? payload = null;
+        if (!string.IsNullOrWhiteSpace(rawBody))
         {
-            var err = payload?.Errors?.FirstOrDefault()?.Message ?? response.ReasonPhrase ?? "Unknown error";
-            _logger.LogError("Cloudflare RealtimeKit AddParticipant failed ({Status}): {Error}", (int)response.StatusCode, err);
-            throw new DomainException("REALTIMEKIT_TOKEN_FAILED", $"Failed to issue voice token: {err}");
+            try
+            {
+                payload = JsonSerializer.Deserialize<CloudflareEnvelope<T>>(rawBody, JsonOptions);
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning(ex, "Cloudflare RealtimeKit {Operation} returned non-JSON payload ({Status}).", operationName, (int)response.StatusCode);
+            }
         }
 
-        return new RealtimeKitParticipantTokenResult(participantId, authToken, expiresAt);
+        // RealtimeKit v4 endpoints wrap responses in "data", while other Cloudflare v4 endpoints use "result".
+        var data = payload?.Data ?? payload?.Result;
+        if (!response.IsSuccessStatusCode || payload?.Success != true || data is null || !isValidData(data))
+        {
+            var err = payload?.Errors?.FirstOrDefault()?.Message
+                ?? payload?.Error?.Message
+                ?? payload?.Message
+                ?? response.ReasonPhrase
+                ?? "Unknown error";
+            _logger.LogError("Cloudflare RealtimeKit {Operation} failed ({Status}): {Error}", operationName, (int)response.StatusCode, err);
+            throw new DomainException(errorCode, $"{errorMessagePrefix}: {err}");
+        }
+
+        return data;
     }
 
     private void EnsureConfigured()
@@ -118,8 +147,11 @@ public sealed class CloudflareRealtimeKitService : IRealtimeKitService
     private sealed class CloudflareEnvelope<T>
     {
         public bool Success { get; set; }
+        public T? Data { get; set; }
         public T? Result { get; set; }
         public List<CloudflareError>? Errors { get; set; }
+        public CloudflareError? Error { get; set; }
+        public string? Message { get; set; }
     }
 
     private sealed class CloudflareError
@@ -136,7 +168,16 @@ public sealed class CloudflareRealtimeKitService : IRealtimeKitService
     {
         public string? Id { get; set; }
 
+        [JsonPropertyName("token")]
+        public string? Token { get; set; }
+
         [JsonPropertyName("authToken")]
         public string? AuthToken { get; set; }
+
+        [JsonPropertyName("auth_token")]
+        public string? AuthTokenSnake { get; set; }
+
+        [JsonIgnore]
+        public string? ResolvedToken => AuthToken ?? AuthTokenSnake ?? Token;
     }
 }

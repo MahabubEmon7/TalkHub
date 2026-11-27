@@ -118,6 +118,33 @@
   font-size: 1.15rem;
 }
 
+.participants-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+
+  h2 {
+    margin: 0;
+  }
+}
+
+.speaker-banner {
+  font-size: 0.8rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  background: var(--bg-surface-alt);
+  color: var(--text-secondary);
+
+  &.is-live {
+    background: color-mix(in srgb, var(--success) 16%, transparent);
+    color: var(--success);
+    font-weight: 600;
+  }
+}
+
 .participant-list {
   list-style: none;
   margin: 0;
@@ -135,9 +162,20 @@
   border-radius: var(--radius-md);
   background: var(--bg-page);
   border: 1px solid var(--border-subtle);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 
   &.is-me {
     border-color: var(--accent);
+  }
+
+  &.is-speaking {
+    border-color: var(--success);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 20%, transparent);
+
+    .avatar {
+      background: color-mix(in srgb, var(--success) 18%, transparent);
+      color: var(--success);
+    }
   }
 }
 
@@ -166,6 +204,10 @@
 }
 
 .p-status {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
   font-size: 0.8rem;
   color: var(--text-secondary);
 }
@@ -181,6 +223,12 @@
 .tag-host {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.tag-speaking {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--success);
+  font-weight: 600;
 }
 
 .controls-panel {

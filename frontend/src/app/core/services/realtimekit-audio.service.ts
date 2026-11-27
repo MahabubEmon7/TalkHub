@@ -8,9 +8,24 @@ export interface MediaDeviceOption {
   label: string;
 }
 
+interface AudioAnalyserEntry {
+  guestId: string;
+  trackId: string;
+  source: MediaStreamAudioSourceNode;
+  analyser: AnalyserNode;
+  buffer: Uint8Array<ArrayBuffer>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class RealtimeKitAudioService {
   private meeting: Awaited<ReturnType<typeof RealtimeKitClient.init>> | null = null;
+  private readonly remoteAudioElements = new Map<string, HTMLAudioElement>();
+  private readonly remoteGuestByParticipantId = new Map<string, string>();
+  private readonly analysers = new Map<string, AudioAnalyserEntry>();
+  private readonly activeSpeakerExpiry = new Map<string, number>();
+  private audioContext: AudioContext | null = null;
+  private monitorTimer: ReturnType<typeof setInterval> | null = null;
+  private monitorTickCount = 0;
 
   readonly status = signal<VoiceConnectionStatus>('idle');
   readonly isMuted = signal<boolean>(false);
@@ -20,6 +35,16 @@ export class RealtimeKitAudioService {
   readonly audioOutputs = signal<MediaDeviceOption[]>([]);
   readonly selectedAudioInputId = signal<string>('');
   readonly selectedAudioOutputId = signal<string>('');
+  readonly speakingGuestIds = signal<ReadonlySet<string>>(new Set());
+  readonly speakingSecondsByGuestId = signal<ReadonlyMap<string, number>>(new Map());
+
+  isSpeaking(guestId: string): boolean {
+    return this.speakingGuestIds().has(guestId);
+  }
+
+  speakingSeconds(guestId: string): number {
+    return this.speakingSecondsByGuestId().get(guestId) ?? 0;
+  }
 
   async requestMicrophonePermission(): Promise<boolean> {
     this.micPermissionDenied.set(false);
@@ -48,8 +73,24 @@ export class RealtimeKitAudioService {
         }
       });
 
-      this.meeting.self.on('audioUpdate', ({ audioEnabled }: { audioEnabled: boolean }) => {
+      this.meeting.self.on('audioUpdate', ({ audioEnabled, audioTrack }: { audioEnabled: boolean; audioTrack?: MediaStreamTrack }) => {
         this.isMuted.set(!audioEnabled);
+        const myGuestId = this.meeting?.self.customParticipantId;
+        if (myGuestId) {
+          if (audioEnabled && audioTrack) {
+            this.attachAnalyser(myGuestId, audioTrack);
+          } else {
+            this.detachAnalyser(myGuestId);
+          }
+        }
+      });
+
+      this.meeting.participants.on('activeSpeaker', ({ peerId, volume }: { peerId: string; volume: number }) => {
+        if (volume <= 0) return;
+        const guestId = this.resolveGuestId(peerId);
+        if (guestId) {
+          this.activeSpeakerExpiry.set(guestId, Date.now() + 1200);
+        }
       });
 
       this.meeting.meta.on('socketConnectionUpdate', ({ state }: { state: string }) => {
@@ -62,7 +103,49 @@ export class RealtimeKitAudioService {
         }
       });
 
+      this.meeting.participants.joined.on('participantJoined', (participant) => {
+        const guestId = participant.customParticipantId || participant.id;
+        this.remoteGuestByParticipantId.set(participant.id, guestId);
+        if (participant.audioEnabled && participant.audioTrack) {
+          void this.attachRemoteAudio(participant.id, participant.audioTrack, guestId);
+        }
+      });
+
+      this.meeting.participants.joined.on('audioUpdate', (participant, { audioEnabled, audioTrack }) => {
+        const guestId = participant.customParticipantId || participant.id;
+        this.remoteGuestByParticipantId.set(participant.id, guestId);
+        if (audioEnabled && audioTrack) {
+          void this.attachRemoteAudio(participant.id, audioTrack, guestId);
+        } else {
+          this.detachRemoteAudio(participant.id);
+        }
+      });
+
+      this.meeting.participants.joined.on('participantLeft', (participant) => {
+        this.detachRemoteAudio(participant.id);
+        this.remoteGuestByParticipantId.delete(participant.id);
+      });
+
+      this.meeting.participants.joined.on('participantsCleared', () => {
+        this.clearRemoteAudio();
+      });
+
       await this.meeting.join();
+
+      const myGuestId = this.meeting.self.customParticipantId;
+      if (myGuestId && this.meeting.self.audioEnabled && this.meeting.self.audioTrack) {
+        this.attachAnalyser(myGuestId, this.meeting.self.audioTrack);
+      }
+
+      for (const participant of this.meeting.participants.joined.values()) {
+        const guestId = participant.customParticipantId || participant.id;
+        this.remoteGuestByParticipantId.set(participant.id, guestId);
+        if (participant.audioEnabled && participant.audioTrack) {
+          void this.attachRemoteAudio(participant.id, participant.audioTrack, guestId);
+        }
+      }
+
+      this.startSpeakingMonitor();
       this.isMuted.set(!this.meeting.self.audioEnabled);
       this.status.set('connected');
       await this.refreshDevices();
@@ -111,6 +194,10 @@ export class RealtimeKitAudioService {
         await this.meeting.self.setDevice(target);
       }
     }
+
+    for (const audioEl of this.remoteAudioElements.values()) {
+      await this.applySinkId(audioEl, deviceId);
+    }
   }
 
   async refreshDevices(): Promise<void> {
@@ -137,6 +224,12 @@ export class RealtimeKitAudioService {
   }
 
   async leaveSession(): Promise<void> {
+    this.stopSpeakingMonitor();
+    this.clearRemoteAudio();
+    this.remoteGuestByParticipantId.clear();
+    this.speakingGuestIds.set(new Set());
+    this.speakingSecondsByGuestId.set(new Map());
+
     if (this.meeting) {
       try {
         await this.meeting.leave();
@@ -147,5 +240,185 @@ export class RealtimeKitAudioService {
     }
     this.status.set('disconnected');
     this.isMuted.set(false);
+  }
+
+  private async attachRemoteAudio(participantId: string, track: MediaStreamTrack, guestId: string): Promise<void> {
+    this.attachAnalyser(guestId, track);
+
+    let audioEl = this.remoteAudioElements.get(participantId);
+    if (!audioEl) {
+      audioEl = new Audio();
+      audioEl.autoplay = true;
+      audioEl.setAttribute('playsinline', 'true');
+      this.remoteAudioElements.set(participantId, audioEl);
+    }
+
+    audioEl.srcObject = new MediaStream([track]);
+
+    const outputId = this.selectedAudioOutputId();
+    if (outputId) {
+      await this.applySinkId(audioEl, outputId);
+    }
+
+    try {
+      await audioEl.play();
+    } catch {
+      // Ignore autoplay errors until next user interaction
+    }
+  }
+
+  private detachRemoteAudio(participantId: string): void {
+    const guestId = this.remoteGuestByParticipantId.get(participantId);
+    if (guestId) {
+      this.detachAnalyser(guestId);
+    }
+
+    const audioEl = this.remoteAudioElements.get(participantId);
+    if (!audioEl) return;
+    audioEl.pause();
+    audioEl.srcObject = null;
+    this.remoteAudioElements.delete(participantId);
+  }
+
+  private clearRemoteAudio(): void {
+    for (const participantId of Array.from(this.remoteAudioElements.keys())) {
+      this.detachRemoteAudio(participantId);
+    }
+  }
+
+  private resolveGuestId(peerId: string): string | null {
+    if (this.meeting?.self.id === peerId) {
+      return this.meeting.self.customParticipantId || peerId;
+    }
+    const mapped = this.remoteGuestByParticipantId.get(peerId);
+    if (mapped) return mapped;
+    const participant = this.meeting?.participants.joined.get(peerId);
+    return participant ? participant.customParticipantId || participant.id : null;
+  }
+
+  private ensureAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    const Ctor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    if (!this.audioContext) {
+      this.audioContext = new Ctor();
+    }
+    if (this.audioContext.state === 'suspended') {
+      void this.audioContext.resume().catch(() => {});
+    }
+    return this.audioContext;
+  }
+
+  private attachAnalyser(guestId: string, track: MediaStreamTrack): void {
+    const existing = this.analysers.get(guestId);
+    if (existing?.trackId === track.id) return;
+    if (existing) {
+      this.detachAnalyser(guestId);
+    }
+
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+
+    try {
+      const source = ctx.createMediaStreamSource(new MediaStream([track]));
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+
+      this.analysers.set(guestId, {
+        guestId,
+        trackId: track.id,
+        source,
+        analyser,
+        buffer: new Uint8Array(analyser.fftSize)
+      });
+    } catch {
+      // Ignore tracks that cannot be attached to an AudioContext
+    }
+  }
+
+  private detachAnalyser(guestId: string): void {
+    const entry = this.analysers.get(guestId);
+    if (entry) {
+      try {
+        entry.source.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+      this.analysers.delete(guestId);
+    }
+    this.activeSpeakerExpiry.delete(guestId);
+  }
+
+  private startSpeakingMonitor(): void {
+    this.stopSpeakingMonitor();
+    this.monitorTickCount = 0;
+
+    this.monitorTimer = setInterval(() => {
+      const now = Date.now();
+      const active = new Set<string>();
+
+      for (const entry of this.analysers.values()) {
+        entry.analyser.getByteTimeDomainData(entry.buffer);
+        let maxDeviation = 0;
+        for (let i = 0; i < entry.buffer.length; i++) {
+          const deviation = Math.abs(entry.buffer[i] - 128);
+          if (deviation > maxDeviation) {
+            maxDeviation = deviation;
+          }
+        }
+        if (maxDeviation >= 5) {
+          active.add(entry.guestId);
+          this.activeSpeakerExpiry.set(entry.guestId, now + 900);
+        }
+      }
+
+      for (const [guestId, expiresAt] of this.activeSpeakerExpiry.entries()) {
+        if (expiresAt > now) {
+          active.add(guestId);
+        } else {
+          this.activeSpeakerExpiry.delete(guestId);
+        }
+      }
+
+      this.speakingGuestIds.set(active);
+
+      this.monitorTickCount++;
+      if (this.monitorTickCount % 4 === 0 && active.size > 0) {
+        this.speakingSecondsByGuestId.update((prev) => {
+          const next = new Map(prev);
+          for (const guestId of active) {
+            next.set(guestId, (next.get(guestId) ?? 0) + 1);
+          }
+          return next;
+        });
+      }
+    }, 250);
+  }
+
+  private stopSpeakingMonitor(): void {
+    if (this.monitorTimer) {
+      clearInterval(this.monitorTimer);
+      this.monitorTimer = null;
+    }
+    for (const guestId of Array.from(this.analysers.keys())) {
+      this.detachAnalyser(guestId);
+    }
+    this.activeSpeakerExpiry.clear();
+    if (this.audioContext) {
+      void this.audioContext.close().catch(() => {});
+      this.audioContext = null;
+    }
+  }
+
+  private async applySinkId(audioEl: HTMLAudioElement, deviceId: string): Promise<void> {
+    const sinkEl = audioEl as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+    if (typeof sinkEl.setSinkId === 'function') {
+      try {
+        await sinkEl.setSinkId(deviceId);
+      } catch {
+        // Ignore unsupported or unavailable output device
+      }
+    }
   }
 }

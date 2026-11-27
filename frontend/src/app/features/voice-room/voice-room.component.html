@@ -85,10 +85,20 @@
 
         <div class="voice-grid">
           <section class="card participants-panel">
-            <h2>Participants ({{ participants().length }})</h2>
+            <div class="participants-header">
+              <h2>Participants ({{ participants().length }})</h2>
+              @if (activeSpeakersText()) {
+                <span class="speaker-banner is-live">🔊 Speaking: {{ activeSpeakersText() }}</span>
+              } @else {
+                <span class="speaker-banner">Quiet — no one speaking</span>
+              }
+            </div>
             <ul class="participant-list">
               @for (p of participants(); track p.guestId) {
-                <li class="participant-item" [class.is-me]="p.guestId === guestSession.guestId()">
+                <li
+                  class="participant-item"
+                  [class.is-me]="p.guestId === guestSession.guestId()"
+                  [class.is-speaking]="!p.isMuted && audio.isSpeaking(p.guestId)">
                   <div class="participant-info">
                     <span class="avatar" aria-hidden="true">{{ p.nickname.charAt(0).toUpperCase() }}</span>
                     <div>
@@ -100,12 +110,21 @@
                         @if (p.isHost) {
                           <span class="tag tag-host">Host</span>
                         }
+                        @if (!p.isMuted && audio.isSpeaking(p.guestId)) {
+                          <span class="tag tag-speaking">Speaking</span>
+                        }
                       </div>
-                      <div class="p-status">{{ p.isMuted ? 'Muted' : 'Speaking / Live' }}</div>
+                      <div class="p-status">
+                        <span>{{ p.isMuted ? 'Muted' : audio.isSpeaking(p.guestId) ? 'Speaking now' : 'Mic ready' }}</span>
+                        <span>•</span>
+                        <span>Spoke {{ formatDuration(audio.speakingSeconds(p.guestId)) }}</span>
+                        <span>•</span>
+                        <span>In call {{ participantCallDuration(p.joinedAt) }}</span>
+                      </div>
                     </div>
                   </div>
                   <span class="mic-icon" [class.muted]="p.isMuted" [title]="p.isMuted ? 'Muted' : 'Mic active'">
-                    {{ p.isMuted ? '🔇' : '🎙️' }}
+                    {{ p.isMuted ? '🔇' : audio.isSpeaking(p.guestId) ? '🔊' : '🎙️' }}
                   </span>
                 </li>
               }
