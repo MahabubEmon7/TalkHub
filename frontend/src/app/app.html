@@ -1,0 +1,36 @@
+<header class="navbar">
+  <div class="container navbar-inner">
+    <a routerLink="/" class="brand">
+      <span class="brand-icon" aria-hidden="true">🎙️</span>
+      <span class="brand-name">TalkHub</span>
+    </a>
+
+    <nav class="nav-links" aria-label="Main Navigation">
+      <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Home</a>
+      <a routerLink="/rooms" routerLinkActive="active">Public Rooms</a>
+      <a routerLink="/create" routerLinkActive="active">Create Room</a>
+      <a routerLink="/join" routerLinkActive="active">Join Room</a>
+    </nav>
+
+    <div class="nav-actions">
+      @if (guestSession.isAuthenticated()) {
+        <span class="guest-pill" title="Active anonymous guest session">
+          <span class="dot"></span>
+          {{ guestSession.nickname() }}
+        </span>
+      }
+      <button
+        type="button"
+        class="btn btn-ghost theme-btn"
+        (click)="theme.toggle()"
+        [attr.aria-label]="theme.isCurrentlyDark() ? 'Switch to light theme' : 'Switch to dark theme'"
+        title="Toggle dark/light theme">
+        {{ theme.isCurrentlyDark() ? '☀️' : '🌙' }}
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="main-content">
+  <router-outlet />
+</main>

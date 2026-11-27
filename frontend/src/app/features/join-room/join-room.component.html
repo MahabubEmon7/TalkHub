@@ -1,0 +1,31 @@
+<div class="container form-page">
+  <div class="card form-card">
+    <h1>Join a Voice Room</h1>
+    <p class="subtitle">Enter a Room ID or code shared with you to join the conversation.</p>
+
+    <form (ngSubmit)="submit()" class="form-grid">
+      <div>
+        <label class="field-label" for="roomCode">Room ID / Code *</label>
+        <input id="roomCode" name="roomCode" class="input code-input" [(ngModel)]="roomCode" required placeholder="e.g. A7K9M2PQ" maxlength="16" />
+      </div>
+
+      <div>
+        <label class="field-label" for="nickname">Your Nickname *</label>
+        <input id="nickname" name="nickname" class="input" [(ngModel)]="nickname" required minlength="2" maxlength="32" placeholder="e.g. EchoFox" />
+      </div>
+
+      <div>
+        <label class="field-label" for="password">Room Password (if required)</label>
+        <input id="password" name="password" type="password" class="input" [(ngModel)]="password" placeholder="Optional" />
+      </div>
+
+      @if (error()) {
+        <div class="alert-error" role="alert">{{ error() }}</div>
+      }
+
+      <button type="submit" class="btn btn-primary submit-btn" [disabled]="submitting()">
+        {{ submitting() ? 'Joining...' : 'Join Voice Room' }}
+      </button>
+    </form>
+  </div>
+</div>

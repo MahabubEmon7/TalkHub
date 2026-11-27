@@ -1,0 +1,70 @@
+<div class="container">
+  <div class="page-header">
+    <div>
+      <h1>Public Voice Rooms</h1>
+      <p class="subtitle">Browse active public rooms or jump into a random conversation.</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-secondary" (click)="joinRandom()">🎲 Random Room</button>
+      <a routerLink="/create" class="btn btn-primary">+ Create Room</a>
+    </div>
+  </div>
+
+  <div class="card filter-bar">
+    <input
+      type="search"
+      class="input search-input"
+      [(ngModel)]="search"
+      (keyup.enter)="loadRooms()"
+      placeholder="Search rooms by name or topic..."
+      aria-label="Search public rooms" />
+
+    <label class="checkbox-label">
+      <input type="checkbox" [(ngModel)]="excludeFull" (change)="loadRooms()" />
+      Hide full rooms
+    </label>
+
+    <button type="button" class="btn btn-secondary" (click)="loadRooms()">Search</button>
+  </div>
+
+  @if (error()) {
+    <div class="alert-error" role="alert">{{ error() }}</div>
+  }
+
+  @if (loading()) {
+    <div class="card empty-state">Loading public rooms...</div>
+  } @else if (rooms().length === 0) {
+    <div class="card empty-state">
+      <p>No matching public rooms found.</p>
+      <a routerLink="/create" class="btn btn-primary">Create a Room</a>
+    </div>
+  } @else {
+    <div class="rooms-grid">
+      @for (room of rooms(); track room.roomCode) {
+        <article class="card room-card">
+          <div class="room-top">
+            <span class="badge" [class.badge-active]="room.status === 'Active'" [class.badge-full]="room.status === 'Full'">
+              {{ room.status }}
+            </span>
+            <span class="participants-count">👥 {{ room.activeParticipants }} / {{ room.maxParticipants }}</span>
+          </div>
+
+          <h3>
+            {{ room.name }}
+            @if (room.hasPassword) {
+              <span title="Password protected">🔒</span>
+            }
+          </h3>
+          <p class="room-desc">{{ room.description || 'Open voice chat room.' }}</p>
+
+          <div class="room-footer">
+            <span class="room-code">#{{ room.roomCode }}</span>
+            <a [routerLink]="['/room', room.roomCode]" class="btn btn-primary btn-sm">
+              {{ room.status === 'Full' ? 'Room Full' : 'Join Room' }}
+            </a>
+          </div>
+        </article>
+      }
+    </div>
+  }
+</div>

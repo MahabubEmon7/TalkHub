@@ -1,0 +1,74 @@
+<div class="container">
+  <section class="hero card">
+    <div class="hero-content">
+      <span class="hero-eyebrow">Anonymous Real-Time Voice Chat</span>
+      <h1>Drop into a live voice room in seconds.</h1>
+      <p class="hero-subtitle">
+        No accounts, no passwords, no friction. Pick a nickname, create a room or jump into a random conversation powered by low-latency audio.
+      </p>
+
+      <div class="nickname-bar">
+        <input
+          type="text"
+          class="input"
+          [(ngModel)]="nicknameInput"
+          placeholder="Enter your nickname (e.g. EchoFox)"
+          maxlength="32"
+          aria-label="Guest nickname"
+          (keyup.enter)="saveNickname()" />
+        <button type="button" class="btn btn-secondary" (click)="saveNickname()" [disabled]="!nicknameInput.trim()">
+          Set Nickname
+        </button>
+      </div>
+
+      <div class="hero-actions">
+        <a routerLink="/create" class="btn btn-primary">Create Room</a>
+        <a routerLink="/join" class="btn btn-secondary">Join Room</a>
+        <button type="button" class="btn btn-secondary" (click)="joinRandomRoom()" [disabled]="randomLoading()">
+          {{ randomLoading() ? 'Matching...' : '🎲 Random Chat' }}
+        </button>
+      </div>
+
+      @if (error()) {
+        <div class="alert-error" role="alert">{{ error() }}</div>
+      }
+    </div>
+  </section>
+
+  <section class="rooms-section">
+    <div class="section-header">
+      <h2>Active Public Rooms</h2>
+      <a routerLink="/rooms" class="view-all">View all rooms →</a>
+    </div>
+
+    @if (loadingRooms()) {
+      <div class="card empty-state">Loading active rooms...</div>
+    } @else if (rooms().length === 0) {
+      <div class="card empty-state">
+        <p>No public rooms are active right now.</p>
+        <a routerLink="/create" class="btn btn-primary">Start the First Room</a>
+      </div>
+    } @else {
+      <div class="rooms-grid">
+        @for (room of rooms(); track room.roomCode) {
+          <article class="card room-card">
+            <div class="room-card-top">
+              <span class="badge" [class.badge-active]="room.status === 'Active'" [class.badge-full]="room.status === 'Full'">
+                {{ room.status }}
+              </span>
+              <span class="room-count">👥 {{ room.activeParticipants }} / {{ room.maxParticipants }}</span>
+            </div>
+            <h3>{{ room.name }}</h3>
+            <p class="room-desc">{{ room.description || 'Open voice room — jump in and say hello.' }}</p>
+            <div class="room-card-footer">
+              <span class="room-code">#{{ room.roomCode }}</span>
+              <a [routerLink]="['/room', room.roomCode]" class="btn btn-primary btn-sm">
+                {{ room.status === 'Full' ? 'View' : 'Join' }}
+              </a>
+            </div>
+          </article>
+        }
+      </div>
+    }
+  </section>
+</div>

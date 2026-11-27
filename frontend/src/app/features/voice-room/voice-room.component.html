@@ -1,0 +1,166 @@
+<div class="container">
+  @if (loading()) {
+    <div class="card center-box">Loading room details...</div>
+  } @else if (!room()) {
+    <div class="card center-box">
+      <h2>Room Unavailable</h2>
+      <p>{{ error() ?? 'This room could not be found.' }}</p>
+      <a routerLink="/rooms" class="btn btn-primary">Browse Public Rooms</a>
+    </div>
+  } @else {
+    <div class="room-layout">
+      <section class="card room-header">
+        <div class="header-top">
+          <div>
+            <div class="title-row">
+              <h1>{{ room()!.name }}</h1>
+              <span class="badge" [class.badge-active]="room()!.status === 'Active'" [class.badge-full]="room()!.status === 'Full'" [class.badge-closed]="room()!.status === 'Closed' || room()!.status === 'Expired'">
+                {{ room()!.status }}
+              </span>
+            </div>
+            <p class="room-desc">{{ room()!.description || 'Anonymous real-time voice room.' }}</p>
+          </div>
+
+          <div class="share-box">
+            <span class="room-code">#{{ room()!.roomCode }}</span>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="copyShareLink()">
+              {{ copied() ? '✓ Copied!' : '🔗 Copy Invite Link' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="status-strip">
+          <span>👥 {{ participants().length }} / {{ room()!.maxParticipants }} participants</span>
+          <span>•</span>
+          <span>
+            Voice:
+            <strong [class.ok]="audio.status() === 'connected'" [class.warn]="audio.status() === 'reconnecting' || audio.status() === 'connecting'">
+              {{ audio.status() }}
+            </strong>
+          </span>
+          <span>•</span>
+          <span>
+            Events:
+            <strong [class.ok]="signalR.connectionState() === 'connected'">
+              {{ signalR.connectionState() }}
+            </strong>
+          </span>
+        </div>
+      </section>
+
+      @if (error()) {
+        <div class="alert-error" role="alert">{{ error() }}</div>
+      }
+
+      @if (!joined()) {
+        <section class="card prejoin-card">
+          <h2>Ready to join voice chat?</h2>
+          <p class="subtitle">Enter your nickname and allow microphone access to start talking.</p>
+
+          <form (ngSubmit)="joinNow()" class="prejoin-form">
+            <div>
+              <label class="field-label" for="joinNickname">Nickname *</label>
+              <input id="joinNickname" name="nickname" class="input" [(ngModel)]="nickname" required minlength="2" maxlength="32" placeholder="Your nickname" />
+            </div>
+
+            @if (room()!.hasPassword) {
+              <div>
+                <label class="field-label" for="joinPassword">Room Password *</label>
+                <input id="joinPassword" name="password" type="password" class="input" [(ngModel)]="password" required placeholder="Enter room password" />
+              </div>
+            }
+
+            <button type="submit" class="btn btn-primary" [disabled]="joining() || room()!.status === 'Closed' || room()!.status === 'Expired' || room()!.status === 'Full'">
+              {{ joining() ? 'Connecting...' : '🎙️ Join Voice Room' }}
+            </button>
+          </form>
+        </section>
+      } @else {
+        @if (audio.micPermissionDenied()) {
+          <div class="card mic-warning">
+            <p><strong>Microphone Access Denied:</strong> You are connected to room updates, but your microphone is blocked by the browser.</p>
+            <button type="button" class="btn btn-primary btn-sm" (click)="retryMicPermission()">Retry Microphone</button>
+          </div>
+        }
+
+        <div class="voice-grid">
+          <section class="card participants-panel">
+            <h2>Participants ({{ participants().length }})</h2>
+            <ul class="participant-list">
+              @for (p of participants(); track p.guestId) {
+                <li class="participant-item" [class.is-me]="p.guestId === guestSession.guestId()">
+                  <div class="participant-info">
+                    <span class="avatar" aria-hidden="true">{{ p.nickname.charAt(0).toUpperCase() }}</span>
+                    <div>
+                      <div class="p-name">
+                        {{ p.nickname }}
+                        @if (p.guestId === guestSession.guestId()) {
+                          <span class="tag">You</span>
+                        }
+                        @if (p.isHost) {
+                          <span class="tag tag-host">Host</span>
+                        }
+                      </div>
+                      <div class="p-status">{{ p.isMuted ? 'Muted' : 'Speaking / Live' }}</div>
+                    </div>
+                  </div>
+                  <span class="mic-icon" [class.muted]="p.isMuted" [title]="p.isMuted ? 'Muted' : 'Mic active'">
+                    {{ p.isMuted ? '🔇' : '🎙️' }}
+                  </span>
+                </li>
+              }
+            </ul>
+          </section>
+
+          <aside class="card controls-panel">
+            <h2>Audio Controls</h2>
+
+            <button
+              type="button"
+              class="btn mute-toggle-btn"
+              [class.btn-danger]="audio.isMuted()"
+              [class.btn-primary]="!audio.isMuted()"
+              (click)="toggleMute()">
+              {{ audio.isMuted() ? '🔇 Unmute Microphone' : '🎙️ Mute Microphone' }}
+            </button>
+
+            <div class="device-select">
+              <label class="field-label" for="micSelect">Microphone</label>
+              <select
+                id="micSelect"
+                class="select"
+                [ngModel]="audio.selectedAudioInputId()"
+                (ngModelChange)="audio.selectAudioInput($event)">
+                @for (dev of audio.audioInputs(); track dev.deviceId) {
+                  <option [value]="dev.deviceId">{{ dev.label }}</option>
+                }
+              </select>
+            </div>
+
+            @if (audio.audioOutputs().length > 0) {
+              <div class="device-select">
+                <label class="field-label" for="speakerSelect">Speaker</label>
+                <select
+                  id="speakerSelect"
+                  class="select"
+                  [ngModel]="audio.selectedAudioOutputId()"
+                  (ngModelChange)="audio.selectAudioOutput($event)">
+                  @for (dev of audio.audioOutputs(); track dev.deviceId) {
+                    <option [value]="dev.deviceId">{{ dev.label }}</option>
+                  }
+                </select>
+              </div>
+            }
+
+            <div class="room-exit-actions">
+              <button type="button" class="btn btn-secondary" (click)="leaveRoom()">Leave Room</button>
+              @if (isHost()) {
+                <button type="button" class="btn btn-danger" (click)="closeRoom()">Close Room for All</button>
+              }
+            </div>
+          </aside>
+        </div>
+      }
+    </div>
+  }
+</div>

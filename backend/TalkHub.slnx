@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TalkHub.API/TalkHub.API.csproj" />
+    <Project Path="src/TalkHub.Application/TalkHub.Application.csproj" />
+    <Project Path="src/TalkHub.Domain/TalkHub.Domain.csproj" />
+    <Project Path="src/TalkHub.Infrastructure/TalkHub.Infrastructure.csproj" />
+  </Folder>
+</Solution>

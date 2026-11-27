@@ -1,0 +1,63 @@
+<div class="container form-page">
+  <div class="card form-card">
+    <h1>Create a Voice Room</h1>
+    <p class="subtitle">Configure your anonymous voice room and get an instant shareable link.</p>
+
+    <form (ngSubmit)="submit()" class="form-grid">
+      <div>
+        <label class="field-label" for="nickname">Your Nickname *</label>
+        <input id="nickname" name="nickname" class="input" [(ngModel)]="nickname" required minlength="2" maxlength="32" placeholder="e.g. EchoFox" />
+      </div>
+
+      <div>
+        <label class="field-label" for="roomName">Room Name *</label>
+        <input id="roomName" name="name" class="input" [(ngModel)]="name" required minlength="2" maxlength="80" placeholder="e.g. Late Night Tech Chat" />
+      </div>
+
+      <div>
+        <label class="field-label" for="roomDesc">Description</label>
+        <textarea id="roomDesc" name="description" class="textarea" rows="3" [(ngModel)]="description" maxlength="500" placeholder="What's this room about?"></textarea>
+      </div>
+
+      <div class="row-2">
+        <div>
+          <label class="field-label" for="maxParticipants">Max Participants (2–50)</label>
+          <input id="maxParticipants" name="maxParticipants" type="number" class="input" [(ngModel)]="maxParticipants" min="2" max="50" required />
+        </div>
+
+        <div>
+          <label class="field-label" for="roomType">Room Visibility</label>
+          <select id="roomType" name="roomType" class="select" [(ngModel)]="roomType">
+            <option [ngValue]="1">Public (Listed in Discovery)</option>
+            <option [ngValue]="2">Private (Link / Code Only)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row-2">
+        <div>
+          <label class="field-label" for="password">Optional Password</label>
+          <input id="password" name="password" type="password" class="input" [(ngModel)]="password" minlength="4" maxlength="64" placeholder="Leave blank for open access" />
+        </div>
+
+        <div>
+          <label class="field-label" for="duration">Room Lifetime</label>
+          <select id="duration" name="durationMinutes" class="select" [(ngModel)]="durationMinutes">
+            <option [ngValue]="60">1 Hour</option>
+            <option [ngValue]="180">3 Hours</option>
+            <option [ngValue]="360">6 Hours</option>
+            <option [ngValue]="720">12 Hours</option>
+          </select>
+        </div>
+      </div>
+
+      @if (error()) {
+        <div class="alert-error" role="alert">{{ error() }}</div>
+      }
+
+      <button type="submit" class="btn btn-primary submit-btn" [disabled]="submitting()">
+        {{ submitting() ? 'Creating Room...' : 'Create & Join Room' }}
+      </button>
+    </form>
+  </div>
+</div>

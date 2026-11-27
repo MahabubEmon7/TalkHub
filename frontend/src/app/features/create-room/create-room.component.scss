@@ -1,0 +1,40 @@
+.form-page {
+  display: flex;
+  justify-content: center;
+}
+
+.form-card {
+  width: 100%;
+  max-width: 620px;
+
+  h1 {
+    margin: 0 0 0.35rem;
+    font-size: 1.6rem;
+  }
+
+  .subtitle {
+    margin: 0 0 1.5rem;
+    color: var(--text-secondary);
+  }
+}
+
+.form-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.submit-btn {
+  margin-top: 0.4rem;
+  width: 100%;
+}
