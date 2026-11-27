@@ -49,6 +49,9 @@ services:
       ConnectionStrings__Redis: ${REDIS_CONNECTION:-redis:6379}
       GuestSession__SigningSecret: ${GUEST_SESSION_SECRET:-TalkHub-Change-This-Guest-Signing-Secret-In-Prod-32Bytes!}
       GuestSession__ExpirationHours: ${GUEST_SESSION_EXPIRATION_HOURS:-24}
+      Admin__Username: ${ADMIN_USERNAME:-emon}
+      Admin__Password: ${ADMIN_PASSWORD:-ChangeThisAdminPassword123!}
+      Admin__SigningSecret: ${ADMIN_SIGNING_SECRET:-TalkHub-Change-This-Admin-Signing-Secret-In-Prod-32Bytes!}
       RealtimeKit__AccountId: ${REALTIMEKIT_ACCOUNT_ID:-}
       RealtimeKit__AppId: ${REALTIMEKIT_APP_ID:-}
       RealtimeKit__ApiToken: ${REALTIMEKIT_API_TOKEN:-}

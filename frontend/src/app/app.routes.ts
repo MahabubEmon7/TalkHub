@@ -22,6 +22,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/voice-room/voice-room.component').then((m) => m.VoiceRoomComponent)
   },
   {
+    path: 'admin',
+    loadComponent: () => import('./features/admin/admin.component').then((m) => m.AdminComponent)
+  },
+  {
     path: '**',
     redirectTo: ''
   }

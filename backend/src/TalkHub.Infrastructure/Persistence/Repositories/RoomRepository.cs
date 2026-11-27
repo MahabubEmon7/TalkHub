@@ -55,6 +55,30 @@ public sealed class RoomRepository : IRoomRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Room>> GetAllRoomsAsync(
+        string? search,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _dbContext.Rooms
+            .AsNoTracking()
+            .Include(r => r.Participants.Where(p => p.LeftAt == null))
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = $"%{search.Trim()}%";
+            query = query.Where(r =>
+                EF.Functions.ILike(r.Name, term) ||
+                EF.Functions.ILike(r.Description, term) ||
+                EF.Functions.ILike(r.RoomCode, term));
+        }
+
+        return await query
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<Room?> GetRandomAvailablePublicRoomAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var candidates = await _dbContext.Rooms
@@ -80,4 +104,7 @@ public sealed class RoomRepository : IRoomRepository
 
     public async Task AddParticipantAsync(RoomParticipant participant, CancellationToken cancellationToken = default) =>
         await _dbContext.RoomParticipants.AddAsync(participant, cancellationToken);
+
+    public void Remove(Room room) =>
+        _dbContext.Rooms.Remove(room);
 }

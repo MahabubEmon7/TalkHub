@@ -8,6 +8,7 @@ public sealed class TalkHubDbContext : DbContext
     public DbSet<GuestUser> GuestUsers => Set<GuestUser>();
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<RoomParticipant> RoomParticipants => Set<RoomParticipant>();
+    public DbSet<AdminCredential> AdminCredentials => Set<AdminCredential>();
 
     public TalkHubDbContext(DbContextOptions<TalkHubDbContext> options) : base(options)
     {

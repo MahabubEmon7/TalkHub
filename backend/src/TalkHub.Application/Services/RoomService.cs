@@ -12,11 +12,13 @@ public interface IRoomService
 {
     Task<RoomDetailResponse> CreateRoomAsync(GuestSessionContext guest, CreateRoomRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RoomSummaryResponse>> GetPublicRoomsAsync(string? search, bool excludeFull, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<RoomSummaryResponse>> GetAllRoomsForAdminAsync(string? search, CancellationToken cancellationToken = default);
     Task<RoomSummaryResponse> GetRandomAvailableRoomAsync(CancellationToken cancellationToken = default);
     Task<RoomDetailResponse> GetRoomAsync(string roomCode, CancellationToken cancellationToken = default);
     Task<RoomDetailResponse> JoinRoomAsync(string roomCode, GuestSessionContext guest, JoinRoomRequest request, CancellationToken cancellationToken = default);
     Task LeaveRoomAsync(string roomCode, GuestSessionContext guest, CancellationToken cancellationToken = default);
     Task CloseRoomAsync(string roomCode, GuestSessionContext guest, CancellationToken cancellationToken = default);
+    Task DeleteRoomAsAdminAsync(string roomCode, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ParticipantResponse>> GetParticipantsAsync(string roomCode, CancellationToken cancellationToken = default);
     Task<RealtimeKitTokenResponse> IssueRealtimeKitTokenAsync(string roomCode, GuestSessionContext guest, CancellationToken cancellationToken = default);
     Task UpdateMuteStateAsync(string roomCode, GuestSessionContext guest, bool isMuted, CancellationToken cancellationToken = default);
@@ -203,6 +205,23 @@ public sealed class RoomService : IRoomService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         await _broadcaster.RoomClosedAsync(room.RoomCode, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<RoomSummaryResponse>> GetAllRoomsForAdminAsync(string? search, CancellationToken cancellationToken = default)
+    {
+        var rooms = await _roomRepository.GetAllRoomsAsync(search, cancellationToken);
+        return rooms.Select(MapSummary).ToList();
+    }
+
+    public async Task DeleteRoomAsAdminAsync(string roomCode, CancellationToken cancellationToken = default)
+    {
+        var room = await GetRequiredRoomAsync(roomCode, includeParticipants: false, cancellationToken);
+        var normalizedCode = room.RoomCode;
+
+        _roomRepository.Remove(room);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await _broadcaster.RoomClosedAsync(normalizedCode, cancellationToken);
     }
 
     public async Task<IReadOnlyList<ParticipantResponse>> GetParticipantsAsync(string roomCode, CancellationToken cancellationToken = default)

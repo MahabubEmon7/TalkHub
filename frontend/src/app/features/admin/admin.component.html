@@ -1,0 +1,236 @@
+<div class="container">
+  @if (!unlocked()) {
+    <section class="card auth-card">
+      <h1>Admin Login</h1>
+      <p class="subtitle">Sign in with your administrator username and password.</p>
+
+      @if (error()) {
+        <div class="alert-error" role="alert">{{ error() }}</div>
+      }
+
+      <form (ngSubmit)="login()" class="auth-form">
+        <div>
+          <label class="field-label" for="adminUsername">Username</label>
+          <input
+            id="adminUsername"
+            name="username"
+            type="text"
+            class="input"
+            autocomplete="username"
+            [(ngModel)]="username"
+            required
+            placeholder="Enter admin username" />
+        </div>
+
+        <div>
+          <label class="field-label" for="adminPassword">Password</label>
+          <input
+            id="adminPassword"
+            name="password"
+            type="password"
+            class="input"
+            autocomplete="current-password"
+            [(ngModel)]="password"
+            required
+            placeholder="Enter admin password" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" [disabled]="loading()">
+          {{ loading() ? 'Signing in...' : 'Sign In' }}
+        </button>
+      </form>
+    </section>
+  } @else {
+    <div class="admin-layout">
+      <section class="card admin-header">
+        <div>
+          <h1>Admin Control Panel</h1>
+          <p class="subtitle">Signed in as <strong>{{ adminUsername() }}</strong>. Manage and delete any voice room.</p>
+        </div>
+
+        <div class="header-actions">
+          <button type="button" class="btn btn-secondary btn-sm" (click)="toggleSettings()">
+            {{ showSettings() ? 'Hide Account Settings' : 'Change Username / Password' }}
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" (click)="refreshRooms()" [disabled]="loading()">
+            {{ loading() ? 'Refreshing...' : 'Refresh' }}
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" (click)="logout()">Log Out</button>
+        </div>
+      </section>
+
+      @if (showSettings()) {
+        <section class="card settings-card">
+          <h2>Change Admin Username &amp; Password</h2>
+          <form (ngSubmit)="saveCredentials()" class="settings-form">
+            <div class="settings-grid">
+              <div>
+                <label class="field-label" for="newUsername">New Username</label>
+                <input
+                  id="newUsername"
+                  name="newUsername"
+                  type="text"
+                  class="input"
+                  [(ngModel)]="newUsername"
+                  required
+                  minlength="2"
+                  maxlength="64" />
+              </div>
+
+              <div>
+                <label class="field-label" for="currentPassword">Current Password</label>
+                <input
+                  id="currentPassword"
+                  name="currentPassword"
+                  type="password"
+                  class="input"
+                  [(ngModel)]="currentPassword"
+                  required />
+              </div>
+
+              <div>
+                <label class="field-label" for="newPassword">New Password</label>
+                <input
+                  id="newPassword"
+                  name="newPassword"
+                  type="password"
+                  class="input"
+                  [(ngModel)]="newPassword"
+                  required
+                  minlength="6" />
+              </div>
+
+              <div>
+                <label class="field-label" for="confirmNewPassword">Confirm New Password</label>
+                <input
+                  id="confirmNewPassword"
+                  name="confirmNewPassword"
+                  type="password"
+                  class="input"
+                  [(ngModel)]="confirmNewPassword"
+                  required
+                  minlength="6" />
+              </div>
+            </div>
+
+            <div class="settings-actions">
+              <button type="submit" class="btn btn-primary btn-sm" [disabled]="savingCredentials()">
+                {{ savingCredentials() ? 'Saving...' : 'Save Credentials' }}
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="toggleSettings()">Cancel</button>
+            </div>
+          </form>
+        </section>
+      }
+
+      <section class="stats-grid">
+        <div class="card stat-card">
+          <span class="stat-label">Total Rooms</span>
+          <strong class="stat-value">{{ rooms().length }}</strong>
+        </div>
+        <div class="card stat-card">
+          <span class="stat-label">Active / Full</span>
+          <strong class="stat-value">{{ activeCount() }}</strong>
+        </div>
+        <div class="card stat-card">
+          <span class="stat-label">Active Participants</span>
+          <strong class="stat-value">{{ totalParticipants() }}</strong>
+        </div>
+      </section>
+
+      @if (error()) {
+        <div class="alert-error" role="alert">{{ error() }}</div>
+      }
+      @if (notice()) {
+        <div class="alert-success" role="status">{{ notice() }}</div>
+      }
+
+      <section class="card">
+        <form (ngSubmit)="refreshRooms()" class="search-bar">
+          <input
+            name="searchTerm"
+            class="input"
+            [(ngModel)]="searchTerm"
+            placeholder="Search by room name, code, or description..." />
+          <button type="submit" class="btn btn-primary" [disabled]="loading()">Search</button>
+        </form>
+
+        @if (rooms().length === 0) {
+          <div class="empty-state">No rooms found.</div>
+        } @else {
+          <div class="table-wrap">
+            <table class="rooms-table">
+              <thead>
+                <tr>
+                  <th>Room</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Participants</th>
+                  <th>Created</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (room of rooms(); track room.roomCode) {
+                  <tr>
+                    <td>
+                      <div class="room-cell">
+                        <a [routerLink]="['/room', room.roomCode]" class="room-link">{{ room.name }}</a>
+                        <span class="code-pill">#{{ room.roomCode }}</span>
+                        @if (room.hasPassword) {
+                          <span class="lock-tag" title="Password protected">🔒</span>
+                        }
+                      </div>
+                      @if (room.description) {
+                        <div class="room-sub">{{ room.description }}</div>
+                      }
+                    </td>
+                    <td>{{ room.roomType }}</td>
+                    <td>
+                      <span
+                        class="badge"
+                        [class.badge-active]="room.status === 'Active'"
+                        [class.badge-full]="room.status === 'Full'"
+                        [class.badge-closed]="room.status === 'Closed' || room.status === 'Expired'">
+                        {{ room.status }}
+                      </span>
+                    </td>
+                    <td>{{ room.activeParticipants }} / {{ room.maxParticipants }}</td>
+                    <td class="date-cell">{{ room.createdAt | date: 'short' }}</td>
+                    <td>
+                      @if (confirmDeleteCode() === room.roomCode) {
+                        <div class="confirm-group">
+                          <button
+                            type="button"
+                            class="btn btn-danger btn-sm"
+                            [disabled]="deletingCode() === room.roomCode"
+                            (click)="confirmDelete(room)">
+                            {{ deletingCode() === room.roomCode ? 'Deleting...' : 'Confirm' }}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn-secondary btn-sm"
+                            [disabled]="deletingCode() === room.roomCode"
+                            (click)="cancelDelete()">
+                            Cancel
+                          </button>
+                        </div>
+                      } @else {
+                        <button
+                          type="button"
+                          class="btn btn-danger btn-sm"
+                          (click)="requestDelete(room.roomCode)">
+                          Delete
+                        </button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    </div>
+  }
+</div>
