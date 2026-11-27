@@ -1,0 +1,75 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: talkhub-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-talkhub}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - talkhub_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-talkhub}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - talkhub-net
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: talkhub-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-talkhub};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      GuestSession__SigningSecret: ${GUEST_SESSION_SECRET:-TalkHub-Change-This-Guest-Signing-Secret-In-Prod-32Bytes!}
+      GuestSession__ExpirationHours: ${GUEST_SESSION_EXPIRATION_HOURS:-24}
+      RealtimeKit__AccountId: ${REALTIMEKIT_ACCOUNT_ID:-}
+      RealtimeKit__AppId: ${REALTIMEKIT_APP_ID:-}
+      RealtimeKit__ApiToken: ${REALTIMEKIT_API_TOKEN:-}
+      RealtimeKit__HostPresetName: ${REALTIMEKIT_HOST_PRESET:-group_call_host}
+      RealtimeKit__ParticipantPresetName: ${REALTIMEKIT_PARTICIPANT_PRESET:-group_call_participant}
+      RealtimeKit__TokenExpirationMinutes: ${REALTIMEKIT_TOKEN_MINUTES:-60}
+      Cors__AllowedOrigins__0: http://localhost:${WEB_PORT:-8080}
+      Cors__AllowedOrigins__1: http://localhost
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    networks:
+      - talkhub-net
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: talkhub-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - talkhub-net
+
+volumes:
+  talkhub_pgdata:
+
+networks:
+  talkhub-net:
+    driver: bridge
